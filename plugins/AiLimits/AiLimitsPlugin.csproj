@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Плагин Capsul Dock «Лимиты ИИ»: лимиты подписок Claude Code и ChatGPT (Codex) — голосом, виджетом и для мозга. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>AiLimitsPlugin</AssemblyName>
+    <RootNamespace>AiLimitsPlugin</RootNamespace>
+    <!-- версия плагина: меняется — после слияния в main выходит релиз ai-limits-vX.Y.Z -->
+    <Version>1.0.0</Version>
+    <PluginId>ai-limits</PluginId>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\shared\*.cs" LinkBase="shared" />
+    <!-- контракт — у Дока (CapsulDock.PluginApi.dll рядом с CapsulDock.exe), к плагину не копируется -->
+    <ProjectReference Include="..\..\api\CapsulDock.PluginApi\CapsulDock.PluginApi.csproj">
+      <Private>false</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </ProjectReference>
+  </ItemGroup>
+
+</Project>

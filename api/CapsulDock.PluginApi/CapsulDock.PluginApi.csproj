@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Контракт плагинов Capsul Dock. Плагин — обычная библиотека .NET (net10.0-windows, WPF),
+    которая ссылается на эту сборку (CapsulDock.PluginApi.dll лежит рядом с CapsulDock.exe)
+    и содержит класс с интерфейсом ICapsulPlugin. Как написать плагин — plugins/README.md.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>CapsulDock.PluginApi</AssemblyName>
+    <RootNamespace>CapsulDock.Plugins</RootNamespace>
+    <!-- версия контракта: меняется, только когда интерфейсы меняются несовместимо -->
+    <Version>1.0.0</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+</Project>

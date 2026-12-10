@@ -1,0 +1,53 @@
+name: Release
+
+# Слияние в main, где у плагина поменялась <Version>, выпускает релиз этого плагина:
+# тег <PluginId>-v<Version> и архив <Папка>-<Version>.zip (папка плагина — сразу в %AppData%\CapsulDock\plugins).
+# Заметки к релизу — .github/release-notes/<PluginId>-v<Version>.md, если файл есть.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Release changed plugins
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tags = git tag --list
+          foreach ($proj in Get-ChildItem plugins -Recurse -Filter *.csproj) {
+            $name = $proj.Directory.Name
+            $xml = [xml](Get-Content $proj.FullName)
+            $version = $xml.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+            $id = $xml.Project.PropertyGroup.PluginId | Where-Object { $_ } | Select-Object -First 1
+            if (-not $version -or -not $id) { Write-Host "${name}: нет Version или PluginId — пропускаю"; continue }
+            $tag = "$id-v$version"
+            if ($tags -contains $tag) { Write-Host "$tag уже выпущен"; continue }
+
+            dotnet build $proj.FullName -c Release -o "build/$name"
+            if ($LASTEXITCODE -ne 0) { throw "build failed: $name" }
+            New-Item -ItemType Directory -Force -Path "pack/$name" | Out-Null
+            Get-ChildItem "build/$name" -Filter *.dll | Where-Object { $_.Name -ne 'CapsulDock.PluginApi.dll' } | Copy-Item -Destination "pack/$name/"
+            $zip = "$name-$version.zip"
+            Compress-Archive -Path "pack/$name" -DestinationPath $zip -Force
+
+            $notes = ".github/release-notes/$tag.md"
+            if (Test-Path $notes) { gh release create $tag $zip --title "$tag" --notes-file $notes --target $env:GITHUB_SHA }
+            else { gh release create $tag $zip --title "$tag" --notes "$name $version" --target $env:GITHUB_SHA }
+            if ($LASTEXITCODE -ne 0) { throw "release failed: $tag" }
+            Write-Host "выпущен $tag"
+          }
