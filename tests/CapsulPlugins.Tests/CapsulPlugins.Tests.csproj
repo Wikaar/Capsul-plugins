@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Тесты чистой логики плагинов (разбор ответов и журналов, счёт, форматы): файлы без WPF подключаются ссылкой. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\shared\Format.cs" Link="Format.cs" />
+    <Compile Include="..\..\plugins\AiLimits\LimitParsers.cs" Link="LimitParsers.cs" />
+    <Compile Include="..\..\plugins\TokenUsage\TokenParsers.cs" Link="TokenParsers.cs" />
+    <Compile Include="..\..\plugins\TokenUsage\UsageLedger.cs" Link="UsageLedger.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+</Project>

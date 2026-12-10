@@ -1,0 +1,41 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Tests
+        run: dotnet test tests/CapsulPlugins.Tests/CapsulPlugins.Tests.csproj -c Release --logger "console;verbosity=normal"
+
+      - name: "Build plugins (каждый — в свою папку, без контракта — он у Дока)"
+        shell: pwsh
+        run: |
+          foreach ($proj in Get-ChildItem plugins -Recurse -Filter *.csproj) {
+            $name = $proj.Directory.Name
+            dotnet build $proj.FullName -c Release -o "build/$name"
+            if ($LASTEXITCODE -ne 0) { throw "build failed: $name" }
+            New-Item -ItemType Directory -Force -Path "out/$name" | Out-Null
+            Get-ChildItem "build/$name" -Filter *.dll | Where-Object { $_.Name -ne 'CapsulDock.PluginApi.dll' } | Copy-Item -Destination "out/$name/"
+            $main = [xml](Get-Content $proj.FullName)
+            $asm = $main.Project.PropertyGroup.AssemblyName | Where-Object { $_ } | Select-Object -First 1
+            if (-not (Test-Path "out/$name/$asm.dll")) { throw "$asm.dll missing" }
+            if (Test-Path "out/$name/CapsulDock.PluginApi.dll") { throw 'contract must not be copied next to the plugin' }
+            Write-Host "$name -> $((Get-ChildItem out/$name).Name -join ', ')"
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Capsul-plugins
+          path: out
+          if-no-files-found: error
