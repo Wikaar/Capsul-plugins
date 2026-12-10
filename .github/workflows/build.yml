@@ -18,7 +18,7 @@ jobs:
       - name: Tests
         run: dotnet test tests/CapsulPlugins.Tests/CapsulPlugins.Tests.csproj -c Release --logger "console;verbosity=normal"
 
-      - name: Build plugins (каждый — в свою папку, без контракта: он у Дока)
+      - name: "Build plugins (каждый — в свою папку, без контракта — он у Дока)"
         shell: pwsh
         run: |
           foreach ($proj in Get-ChildItem plugins -Recurse -Filter *.csproj) {
