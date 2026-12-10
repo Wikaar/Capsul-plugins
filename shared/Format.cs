@@ -92,7 +92,7 @@ public static class Format
         _ => currency + " ",
     }) + v.ToString("0.00", Inv);
 
-    /// <summary>Деньги для голоса: «0,42 доллара», «3,1 юаня».</summary>
+    /// <summary>Деньги для голоса: «0,42 доллара», «3,1 юаня», «275 рублей».</summary>
     public static string SpokenMoney(decimal v, string currency)
     {
         string n = v.ToString(v >= 100 ? "0" : "0.##", Ru);
@@ -103,6 +103,9 @@ public static class Format
             "USD" => n + " " + (whole ? Plural(iv, "доллар", "доллара", "долларов") : "доллара"),
             "CNY" => n + " " + (whole ? Plural(iv, "юань", "юаня", "юаней") : "юаня"),
             "EUR" => n + " евро",
+            "RUB" => n + " " + (whole ? Plural(iv, "рубль", "рубля", "рублей") : "рубля"),
+            "UAH" => n + " " + (whole ? Plural(iv, "гривна", "гривны", "гривен") : "гривны"),
+            "KZT" => n + " тенге",
             _ => n + " " + currency,
         };
     }

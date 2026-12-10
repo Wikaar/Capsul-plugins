@@ -13,6 +13,8 @@
     <Compile Include="..\..\plugins\AiLimits\LimitParsers.cs" Link="LimitParsers.cs" />
     <Compile Include="..\..\plugins\TokenUsage\TokenParsers.cs" Link="TokenParsers.cs" />
     <Compile Include="..\..\plugins\TokenUsage\UsageLedger.cs" Link="UsageLedger.cs" />
+    <Compile Include="..\..\plugins\SteamWishlist\SteamParsers.cs" Link="SteamParsers.cs" />
+    <Compile Include="..\..\plugins\SteamWishlist\PriceBook.cs" Link="PriceBook.cs" />
   </ItemGroup>
 
   <ItemGroup>
