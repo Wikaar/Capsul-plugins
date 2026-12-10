@@ -32,7 +32,7 @@ public class TokenParsersTests
     public void Claude_Skips(string line) => Assert.Null(ClaudeLogParser.ParseLine(line));
 
     private static string Token(string time, long input, long cached, long output, long lastInput, long lastCached, long lastOutput) =>
-        $$"""{"timestamp":"{{time}}","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":{{input}},"cached_input_tokens":{{cached}},"output_tokens":{{output}},"reasoning_output_tokens":0,"total_tokens":0},"last_token_usage":{"input_tokens":{{lastInput}},"cached_input_tokens":{{lastCached}},"output_tokens":{{lastOutput}},"reasoning_output_tokens":0,"total_tokens":0}}}}""";
+        """{"timestamp":"@0@","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":@1@,"cached_input_tokens":@2@,"output_tokens":@3@,"reasoning_output_tokens":0,"total_tokens":0},"last_token_usage":{"input_tokens":@4@,"cached_input_tokens":@5@,"output_tokens":@6@,"reasoning_output_tokens":0,"total_tokens":0}}}}""".Replace("@0@", time).Replace("@1@", (input).ToString(System.Globalization.CultureInfo.InvariantCulture)).Replace("@2@", (cached).ToString(System.Globalization.CultureInfo.InvariantCulture)).Replace("@3@", (output).ToString(System.Globalization.CultureInfo.InvariantCulture)).Replace("@4@", (lastInput).ToString(System.Globalization.CultureInfo.InvariantCulture)).Replace("@5@", (lastCached).ToString(System.Globalization.CultureInfo.InvariantCulture)).Replace("@6@", (lastOutput).ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     [Fact]
     public void Codex_DeltasAndModel()

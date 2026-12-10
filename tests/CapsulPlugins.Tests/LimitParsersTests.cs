@@ -43,11 +43,11 @@ public class LimitParsersTests
     public void Codex_BackendShape()
     {
         long reset = Now.AddHours(2).ToUnixTimeSeconds();
-        string json = $$"""
+        string json = """
         {"plan_type":"plus","rate_limit":{"allowed":true,
-          "primary_window":{"used_percent":42,"limit_window_seconds":18000,"reset_at":{{reset}}},
+          "primary_window":{"used_percent":42,"limit_window_seconds":18000,"reset_at":@0@},
           "secondary_window":{"used_percent":7,"limit_window_seconds":604800,"reset_after_seconds":86400}}}
-        """;
+        """.Replace("@0@", (reset).ToString(System.Globalization.CultureInfo.InvariantCulture));
         ServiceLimits l = LimitParsers.ParseCodexUsage(json, Now);
         Assert.Equal("plus", l.Plan);
         Assert.Equal(42, l.Short!.UsedPercent);
@@ -61,7 +61,7 @@ public class LimitParsersTests
     public void Codex_LogLine()
     {
         long reset = Now.AddMinutes(90).ToUnixTimeSeconds();
-        string line = $$"""{"timestamp":"2026-12-10T09:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"primary":{"used_percent":55.0,"window_minutes":300,"resets_at":{{reset}}},"secondary":{"used_percent":20.0,"window_minutes":10080,"resets_at":{{reset + 86400}}},"plan_type":"pro"}}}""";
+        string line = """{"timestamp":"2026-12-10T09:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"primary":{"used_percent":55.0,"window_minutes":300,"resets_at":@0@},"secondary":{"used_percent":20.0,"window_minutes":10080,"resets_at":@1@},"plan_type":"pro"}}}""".Replace("@0@", (reset).ToString(System.Globalization.CultureInfo.InvariantCulture)).Replace("@1@", (reset + 86400).ToString(System.Globalization.CultureInfo.InvariantCulture));
         ServiceLimits? l = LimitParsers.ParseCodexLogLine(line);
         Assert.NotNull(l);
         Assert.Equal("из журнала Codex", l!.Source);
