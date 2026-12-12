@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="..\..\shared\Format.cs" Link="Format.cs" />
     <Compile Include="..\..\plugins\AiLimits\LimitParsers.cs" Link="LimitParsers.cs" />
+    <Compile Include="..\..\plugins\AiLimits\ClaudeAuth.cs" Link="ClaudeAuth.cs" />
     <Compile Include="..\..\plugins\TokenUsage\TokenParsers.cs" Link="TokenParsers.cs" />
     <Compile Include="..\..\plugins\TokenUsage\UsageLedger.cs" Link="UsageLedger.cs" />
     <Compile Include="..\..\plugins\SteamWishlist\SteamParsers.cs" Link="SteamParsers.cs" />

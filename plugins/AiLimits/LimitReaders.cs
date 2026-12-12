@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace AiLimitsPlugin;
@@ -17,7 +18,8 @@ public sealed class LimitsException : Exception
 }
 
 /// <summary>
-/// Где что лежит на этом компьютере. Плагин только читает эти файлы: вход Claude Code и Codex не меняет и не обновляет.
+/// Где что лежит на этом компьютере. Вход Codex плагин только читает; вход Claude Code, если он истёк, обновляет
+/// сам (как это сделал бы Claude Code) и записывает обратно в .credentials.json — см. ClaudeAuth.
 /// </summary>
 internal static class Paths
 {
@@ -51,51 +53,192 @@ internal static class Paths
 
 /// <summary>
 /// Лимиты подписки Claude (Pro/Max) — те же, что Claude Code показывает в /usage: окно 5 часов и неделя.
-/// Берём токен входа Claude Code из .credentials.json и спрашиваем api.anthropic.com/api/oauth/usage.
+/// Берём вход Claude Code из .credentials.json и спрашиваем api.anthropic.com/api/oauth/usage.
+/// Пропуск входа истёк (например, ПК был выключен и Claude Code его не обновлял) — обновляем его сами
+/// по refresh-токену и записываем обратно в тот же файл (см. ClaudeAuth).
 /// Официально это не описано, поэтому ответ разбирается осторожно.
 /// </summary>
 internal sealed class ClaudeLimitsReader
 {
+    /// <summary>Одно обновление входа за раз на весь процесс.</summary>
+    private static readonly SemaphoreSlim RefreshGate = new(1, 1);
+    /// <summary>Обмен этого refresh-токена не удался — не повторять его до указанного времени.</summary>
+    private static string? _failedToken;
+    private static DateTimeOffset _failedUntil;
+    private static string? _failedMessage;
+
     private readonly HttpClient _http;
 
     public ClaudeLimitsReader(HttpClient http) => _http = http;
 
     public async Task<ServiceLimits> ReadAsync()
     {
-        (string token, string? plan) = Token();
-        using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.anthropic.com/api/oauth/usage");
+        (string file, ClaudeCredentials c) = Load();
+        bool refreshed = false;
+        if (ClaudeAuth.Expired(c, DateTimeOffset.Now) && c.RefreshToken != null)
+        {
+            c = await RefreshAsync(file, c);
+            refreshed = true;
+        }
+
+        using HttpResponseMessage response = await UsageAsync(c.AccessToken);
+        HttpResponseMessage last = response;
+        HttpResponseMessage? retry = null;
+        try
+        {
+            if (Unauthorized(response) && !refreshed && c.RefreshToken != null)
+            {
+                // срок в файле ещё не вышел, а сервер пропуск не принял — обновляем вход и пробуем ещё раз
+                c = await RefreshAsync(file, c, force: true);
+                retry = await UsageAsync(c.AccessToken);
+                last = retry;
+            }
+            string body = await last.Content.ReadAsStringAsync();
+            if (Unauthorized(last))
+                throw new LimitsException(c.RefreshToken == null
+                    ? "вход Claude Code устарел — запустите Claude Code, он обновит вход сам"
+                    : "Claude не принял вход Claude Code — войдите в Claude Code заново (/login)");
+            if ((int)last.StatusCode == 429) throw new LimitsException("Claude просит спрашивать реже — повторю позже");
+            if (!last.IsSuccessStatusCode) throw new LimitsException($"Claude ответил {(int)last.StatusCode}");
+            ServiceLimits l = LimitParsers.ParseClaude(body, DateTimeOffset.Now);
+            return new ServiceLimits { Service = l.Service, Windows = l.Windows, Plan = c.Plan, Source = l.Source, At = l.At };
+        }
+        finally
+        {
+            retry?.Dispose();
+        }
+    }
+
+    private static bool Unauthorized(HttpResponseMessage r) => r.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
+
+    private Task<HttpResponseMessage> UsageAsync(string token)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, "https://api.anthropic.com/api/oauth/usage");
         request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + token);
         request.Headers.TryAddWithoutValidation("anthropic-beta", "oauth-2025-04-20");
         request.Headers.TryAddWithoutValidation("User-Agent", "CapsulDock-AiLimits/1.0");
-        using HttpResponseMessage response = await _http.SendAsync(request);
-        string body = await response.Content.ReadAsStringAsync();
-        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-            throw new LimitsException("вход Claude Code устарел — запустите Claude Code, он обновит вход сам");
-        if ((int)response.StatusCode == 429) throw new LimitsException("Claude просит спрашивать реже — повторю позже");
-        if (!response.IsSuccessStatusCode) throw new LimitsException($"Claude ответил {(int)response.StatusCode}");
-        ServiceLimits l = LimitParsers.ParseClaude(body, DateTimeOffset.Now);
-        return new ServiceLimits { Service = l.Service, Windows = l.Windows, Plan = plan, Source = l.Source, At = l.At };
+        return SendAndDisposeAsync(request);
     }
 
-    /// <summary>Токен из .credentials.json (Claude Code на Windows хранит вход там).</summary>
-    private static (string token, string? plan) Token()
+    private async Task<HttpResponseMessage> SendAndDisposeAsync(HttpRequestMessage request)
+    {
+        using (request) return await _http.SendAsync(request);
+    }
+
+    /// <summary>
+    /// Обменять refresh-токен на новый вход и записать его в .credentials.json.
+    /// Перед обменом и перед записью файл перечитывается: если Claude Code уже обновил вход сам, берём его вход
+    /// и свой не пишем — так два обновления не затирают друг друга.
+    /// </summary>
+    private async Task<ClaudeCredentials> RefreshAsync(string file, ClaudeCredentials c, bool force = false)
+    {
+        await RefreshGate.WaitAsync();
+        try
+        {
+            // Claude Code (или прошлое обновление) мог уже сменить вход в файле
+            if (TryRead(file) is ClaudeCredentials disk && disk.AccessToken != c.AccessToken)
+            {
+                if (!ClaudeAuth.Expired(disk, DateTimeOffset.Now)) return disk;
+                c = disk;
+            }
+            else if (!force && !ClaudeAuth.Expired(c, DateTimeOffset.Now))
+            {
+                return c;
+            }
+            string refreshToken = c.RefreshToken ?? throw new LimitsException("вход Claude Code устарел — запустите Claude Code, он обновит вход сам");
+            if (refreshToken == _failedToken && DateTimeOffset.Now < _failedUntil)
+                throw new LimitsException(_failedMessage ?? "не удалось обновить вход Claude Code");
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, ClaudeAuth.TokenUrl)
+            {
+                Content = new StringContent(ClaudeAuth.RefreshBody(refreshToken), Encoding.UTF8, "application/json"),
+            };
+            request.Headers.TryAddWithoutValidation("anthropic-beta", "oauth-2025-04-20");
+            request.Headers.TryAddWithoutValidation("User-Agent", "CapsulDock-AiLimits/1.0");
+            using HttpResponseMessage response = await _http.SendAsync(request);
+            string body = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                // 400/401 — refresh-токен больше не действует (вышли из аккаунта, вход сброшен): нужен новый вход
+                bool dead = (int)response.StatusCode is 400 or 401 or 403;
+                string message = dead
+                    ? "вход Claude Code сброшен — войдите в Claude Code заново (/login)"
+                    : $"не удалось обновить вход Claude Code (ответ {(int)response.StatusCode}) — повторю позже";
+                _failedToken = refreshToken;
+                _failedUntil = DateTimeOffset.Now + (dead ? TimeSpan.FromMinutes(30) : TimeSpan.FromMinutes(5));
+                _failedMessage = message;
+                // вдруг Claude Code как раз обновил вход сам — тогда берём его
+                if (TryRead(file) is ClaudeCredentials now && now.RefreshToken != refreshToken && !ClaudeAuth.Expired(now, DateTimeOffset.Now))
+                    return now;
+                throw new LimitsException(message);
+            }
+
+            ClaudeRefreshResult fresh = ClaudeAuth.ParseRefresh(body);
+            DateTimeOffset at = DateTimeOffset.Now;
+            string? merged = ClaudeAuth.Merge(ReadShared(file), refreshToken, fresh, at);
+            if (merged == null)
+            {
+                // файл за это время обновил Claude Code — его вход главнее
+                if (TryRead(file) is ClaudeCredentials other) return other;
+            }
+            else
+            {
+                WriteAtomic(file, merged);
+            }
+            return ClaudeAuth.Apply(c, fresh, at);
+        }
+        finally
+        {
+            RefreshGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Записать файл целиком или никак: сначала во временный рядом, потом подменить (права и владелец файла сохраняются).
+    /// </summary>
+    private static void WriteAtomic(string file, string text)
+    {
+        string temp = file + ".capsul-" + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, text, new UTF8Encoding(false));
+            try
+            {
+                File.Replace(temp, file, null, ignoreMetadataErrors: true);
+            }
+            catch (PlatformNotSupportedException)
+            {
+                File.Move(temp, file, overwrite: true);
+            }
+        }
+        finally
+        {
+            try { if (File.Exists(temp)) File.Delete(temp); } catch { /* не страшно */ }
+        }
+    }
+
+    /// <summary>Вход из .credentials.json (Claude Code на Windows хранит вход там) и путь к этому файлу.</summary>
+    private static (string file, ClaudeCredentials c) Load()
     {
         foreach (string dir in Paths.ClaudeDirs())
         {
             string file = Path.Combine(dir, ".credentials.json");
-            if (!File.Exists(file)) continue;
-            try
-            {
-                JsonNode? o = JsonNode.Parse(ReadShared(file))?["claudeAiOauth"];
-                string? token = o?["accessToken"]?.ToString();
-                if (!string.IsNullOrWhiteSpace(token)) return (token, o?["subscriptionType"]?.ToString());
-            }
-            catch
-            {
-                // файл пишется прямо сейчас или испорчен — пробуем следующий
-            }
+            if (TryRead(file) is ClaudeCredentials c) return (file, c);
         }
         throw new LimitsException("не нашёл вход Claude Code — войдите в Claude Code на этом компьютере");
+    }
+
+    private static ClaudeCredentials? TryRead(string file)
+    {
+        if (!File.Exists(file)) return null;
+        try
+        {
+            return ClaudeAuth.Parse(ReadShared(file));
+        }
+        catch
+        {
+            return null; // файл пишется прямо сейчас или испорчен
+        }
     }
 
     internal static string ReadShared(string file)
